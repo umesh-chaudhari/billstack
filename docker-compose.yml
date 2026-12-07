@@ -1,0 +1,22 @@
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: billstack-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: billstack_app
+      POSTGRES_PASSWORD: local_dev_password
+      POSTGRES_DB: billstack
+    ports:
+      - "5432:5432"
+    volumes:
+      - billstack_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U billstack_app -d billstack"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  billstack_postgres_data:

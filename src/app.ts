@@ -1,0 +1,49 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+
+import { prisma } from "./config/prisma.js";
+
+import authRoutes from "./modules/auth/auth.routes.js";
+import tenantRoutes from "./modules/tenants/tenant.routes.js";
+import customerRoutes from "./modules/customers/customer.routes.js";
+
+import {
+    errorHandler,
+    notFoundHandler,
+} from "./middleware/errorHandler.js";
+
+const app = express();
+
+app.use(helmet());
+
+app.use(cors());
+
+app.use(express.json({ limit: "1mb" }));
+
+app.get("/health", async (_req, res) => {
+    await prisma.$queryRaw`SELECT 1`;
+
+    res.status(200).json({
+        success: true,
+        message: "BillStack API is healthy",
+        database: "connected",
+    });
+});
+
+// API routes
+app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/tenants", tenantRoutes);
+app.use("/api/v1/customers", customerRoutes);
+
+
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+// 404 handler must come after all routes.
+app.use(notFoundHandler);
+
+// Error handler must be last.
+app.use(errorHandler);
+
+export default app;
