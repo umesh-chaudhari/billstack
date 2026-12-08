@@ -11,6 +11,9 @@ const envSchema = z.object({
     DATABASE_URL: z.string().min(1),
 
     JWT_ACCESS_SECRET: z.string().min(32),
+    RAZORPAY_KEY_ID: z.string().startsWith("rzp_test_"),
+
+    RAZORPAY_KEY_SECRET: z.string().min(1),
 });
 
 export const env = envSchema.parse(process.env);

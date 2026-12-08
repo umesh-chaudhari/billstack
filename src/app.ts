@@ -8,6 +8,7 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import tenantRoutes from "./modules/tenants/tenant.routes.js";
 import customerRoutes from "./modules/customers/customer.routes.js";
 import planRoutes from "./modules/plans/plan.routes.js";
+import invoiceRoutes from "./modules/invoices/invoice.routes.js";
 import {
     errorHandler,
     notFoundHandler,
@@ -37,6 +38,8 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/tenants", tenantRoutes);
 app.use("/api/v1/customers", customerRoutes);
 app.use("/api/v1/plans", planRoutes);
+app.use("/api/v1/subscriptions", subscriptionRoutes);
+app.use("/api/v1/invoices", invoiceRoutes);
 
 
 app.use(notFoundHandler);

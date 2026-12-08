@@ -15,6 +15,11 @@ import {
     assertTransition,
 } from "./subscription.lifecycle.js";
 
+import {
+    createInitialInvoice,
+    voidOutstandingInvoices,
+} from "../invoices/invoice.service.js";
+
 const liveStatuses = [
     "PENDING",
     "ACTIVE",
@@ -166,7 +171,7 @@ export const createSubscription = async (
                     );
                 }
 
-                return tx.subscription.create({
+                const subscription = await tx.subscription.create({
                     data: {
                         tenantId,
                         customerId: input.customerId,
@@ -182,6 +187,17 @@ export const createSubscription = async (
 
                     include: subscriptionInclude,
                 });
+
+                const invoice = await createInitialInvoice(
+                    tx,
+                    tenantId,
+                    subscription.id
+                );
+
+                return {
+                    ...subscription,
+                    initialInvoice: invoice,
+                };
             },
             {
                 isolationLevel: "ReadCommitted",
@@ -438,6 +454,11 @@ export const cancelSubscription = async (
             assertTransition(
                 subscription.status,
                 "CANCELLED"
+            );
+            await voidOutstandingInvoices(
+                tx,
+                tenantId,
+                subscriptionId
             );
 
             return tx.subscription.update({

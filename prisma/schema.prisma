@@ -42,6 +42,18 @@ enum SubscriptionStatus {
   EXPIRED
 }
 
+enum InvoiceStatus {
+  OPEN
+  OVERDUE
+  PAID
+  VOID
+}
+
+enum InvoiceType {
+  INITIAL
+  RENEWAL
+}
+
 model Tenant {
   id     String       @id @default(cuid())
   name   String
@@ -50,11 +62,13 @@ model Tenant {
 
   memberships Membership[]
 
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  Customer     Customer[]
-  plans        Plan[]
-  Subscription Subscription[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  Customer        Customer[]
+  plans           Plan[]
+  Subscription    Subscription[]
+  invoices        Invoice[]
+  invoiceSequence Int            @default(0)
 }
 
 model User {
@@ -179,10 +193,73 @@ model Subscription {
   customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
 
   planPrice PlanPrice @relation(fields: [tenantId, planId, planPriceVersion], references: [tenantId, planId, version], onDelete: Restrict)
+  invoices  Invoice[]
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId, status])
   @@index([tenantId, planId, status])
   @@index([tenantId, status, createdAt])
   @@index([status, nextBillingAt])
+}
+
+model Invoice {
+  id             String @id @default(cuid())
+  tenantId       String
+  subscriptionId String
+
+  invoiceNumber String
+  type          InvoiceType
+  status        InvoiceStatus @default(OPEN)
+
+  billingCycle Int
+
+  customerName    String
+  customerEmail   String
+  customerAddress String?
+
+  subtotal   Int
+  taxAmount  Int    @default(0)
+  total      Int
+  amountPaid Int    @default(0)
+  currency   String @default("INR")
+
+  periodStart DateTime?
+  periodEnd   DateTime?
+
+  issuedAt DateTime  @default(now())
+  dueAt    DateTime
+  paidAt   DateTime?
+  voidedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  subscription Subscription @relation(fields: [tenantId, subscriptionId], references: [tenantId, id], onDelete: Restrict)
+
+  items InvoiceItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, invoiceNumber])
+  @@unique([tenantId, subscriptionId, billingCycle])
+  @@index([tenantId, status, issuedAt])
+  @@index([status, dueAt])
+}
+
+model InvoiceItem {
+  id        String @id @default(cuid())
+  tenantId  String
+  invoiceId String
+
+  description String
+  quantity    Int    @default(1)
+  unitAmount  Int
+  amount      Int
+
+  createdAt DateTime @default(now())
+
+  invoice Invoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, invoiceId])
 }
