@@ -7,7 +7,7 @@ import { prisma } from "./config/prisma.js";
 import authRoutes from "./modules/auth/auth.routes.js";
 import tenantRoutes from "./modules/tenants/tenant.routes.js";
 import customerRoutes from "./modules/customers/customer.routes.js";
-
+import planRoutes from "./modules/plans/plan.routes.js";
 import {
     errorHandler,
     notFoundHandler,
@@ -35,6 +35,7 @@ app.get("/health", async (_req, res) => {
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/tenants", tenantRoutes);
 app.use("/api/v1/customers", customerRoutes);
+app.use("/api/v1/plans", planRoutes);
 
 
 app.use(notFoundHandler);

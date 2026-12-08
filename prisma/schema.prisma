@@ -25,6 +25,15 @@ enum MemberRole {
   VIEWER
 }
 
+enum PlanStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum BillingInterval {
+  MONTHLY
+}
+
 model Tenant {
   id     String       @id @default(cuid())
   name   String
@@ -36,6 +45,7 @@ model Tenant {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   Customer  Customer[]
+  plans     Plan[]
 }
 
 model User {
@@ -85,4 +95,42 @@ model Customer {
   @@unique([tenantId, email])
   @@unique([tenantId, id])
   @@index([tenantId, deletedAt, createdAt])
+}
+
+model Plan {
+  id       String @id @default(cuid())
+  tenantId String
+
+  name         String
+  description  String?
+  status       PlanStatus      @default(ACTIVE)
+  interval     BillingInterval @default(MONTHLY)
+  priceVersion Int             @default(1)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  prices PlanPrice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@index([tenantId, status, createdAt])
+}
+
+model PlanPrice {
+  id       String @id @default(cuid())
+  tenantId String
+  planId   String
+
+  amount   Int
+  currency String @default("INR")
+  version  Int
+
+  plan      Plan     @relation(fields: [tenantId, planId], references: [tenantId, id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, planId, version])
 }
