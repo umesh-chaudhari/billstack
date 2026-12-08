@@ -12,6 +12,7 @@ import {
     errorHandler,
     notFoundHandler,
 } from "./middleware/errorHandler.js";
+import subscriptionRoutes from "./modules/subscriptions/subscription.routes.js";
 
 const app = express();
 

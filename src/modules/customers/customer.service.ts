@@ -161,20 +161,71 @@ export const deleteCustomer = async (
     tenantId: string,
     customerId: string
 ) => {
-    const result = await prisma.customer.updateMany({
-        where: {
-            id: customerId,
-            tenantId,
-            deletedAt: null,
-        },
-        data: {
-            deletedAt: new Date(),
-        },
-    });
+    await prisma.$transaction(
+        async (tx) => {
+            const customers = await tx.$queryRaw<
+                { id: string }[]
+            >`
+        SELECT "id"
+        FROM "Customer"
+        WHERE "tenantId" = ${tenantId}
+          AND "id" = ${customerId}
+          AND "deletedAt" IS NULL
+        FOR UPDATE
+      `;
 
-    if (result.count === 0) {
-        throw new AppError("Customer not found", 404);
-    }
+            if (customers.length === 0) {
+                throw new AppError(
+                    "Customer not found",
+                    404
+                );
+            }
+
+            const liveSubscription =
+                await tx.subscription.findFirst({
+                    where: {
+                        tenantId,
+                        customerId,
+
+                        status: {
+                            in: [
+                                "PENDING",
+                                "ACTIVE",
+                                "PAST_DUE",
+                            ],
+                        },
+                    },
+
+                    select: {
+                        id: true,
+                    },
+                });
+
+            if (liveSubscription) {
+                throw new AppError(
+                    "Cannot delete a customer with live subscriptions",
+                    409
+                );
+            }
+
+            await tx.customer.update({
+                where: {
+                    tenantId_id: {
+                        tenantId,
+                        id: customerId,
+                    },
+                },
+
+                data: {
+                    deletedAt: new Date(),
+                },
+            });
+        },
+
+        {
+            isolationLevel: "ReadCommitted",
+        }
+    );
 };
 
 export const restoreCustomer = async (

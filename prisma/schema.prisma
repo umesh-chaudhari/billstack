@@ -5,7 +5,7 @@
 // Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
   output   = "../generated/prisma"
 }
 
@@ -34,6 +34,14 @@ enum BillingInterval {
   MONTHLY
 }
 
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
 model Tenant {
   id     String       @id @default(cuid())
   name   String
@@ -42,10 +50,11 @@ model Tenant {
 
   memberships Membership[]
 
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  Customer  Customer[]
-  plans     Plan[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  Customer     Customer[]
+  plans        Plan[]
+  Subscription Subscription[]
 }
 
 model User {
@@ -90,7 +99,8 @@ model Customer {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  Subscription Subscription[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, id])
@@ -128,9 +138,51 @@ model PlanPrice {
   currency String @default("INR")
   version  Int
 
-  plan      Plan     @relation(fields: [tenantId, planId], references: [tenantId, id], onDelete: Restrict)
-  createdAt DateTime @default(now())
+  plan         Plan           @relation(fields: [tenantId, planId], references: [tenantId, id], onDelete: Restrict)
+  createdAt    DateTime       @default(now())
+  Subscription Subscription[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, planId, version])
+}
+
+model Subscription {
+  id               String @id @default(cuid())
+  tenantId         String
+  customerId       String
+  planId           String
+  planPriceVersion Int
+
+  status SubscriptionStatus @default(PENDING)
+
+  amount   Int
+  currency String @default("INR")
+
+  billingAnchorDay Int?
+
+  startedAt          DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  nextBillingAt      DateTime?
+
+  cancelAtPeriodEnd  Boolean   @default(false)
+  cancelRequestedAt  DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  endedAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+
+  planPrice PlanPrice @relation(fields: [tenantId, planId, planPriceVersion], references: [tenantId, planId, version], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId, status])
+  @@index([tenantId, planId, status])
+  @@index([tenantId, status, createdAt])
+  @@index([status, nextBillingAt])
 }
