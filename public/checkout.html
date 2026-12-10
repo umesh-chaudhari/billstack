@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>BillStack - Payment Test</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            margin: 0;
+            padding: 40px 20px;
+        }
+
+        .container {
+            max-width: 550px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px #00000010;
+        }
+
+        label {
+            display: block;
+            margin: 18px 0 8px;
+            font-weight: 600;
+        }
+
+        input, textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            margin-top: 20px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        pre {
+            background: #f4f6f9;
+            padding: 15px;
+            border-radius: 6px;
+            overflow: auto;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .test {
+            color: #b45309;
+            font-size: 13px;
+            font-weight: bold;
+        }
+    </style>
+
+    <script
+            src="https://checkout.razorpay.com/v1/checkout.js"
+            defer
+    ></script>
+
+    <script src="./checkout.js" defer></script>
+</head>
+
+<body>
+
+<main class="container">
+
+    <h1>BillStack</h1>
+
+    <p>Payment Testing Console</p>
+
+    <span class="test">TEST MODE — NO REAL MONEY</span>
+
+    <label for="token">Access Token</label>
+
+    <textarea
+            id="token"
+            rows="3"
+            autocomplete="off"
+            placeholder="Paste JWT access token"
+    ></textarea>
+
+    <label for="tenantId">Tenant ID</label>
+
+    <input
+            id="tenantId"
+            placeholder="Enter tenant ID"
+    >
+
+    <label for="invoiceId">Invoice ID</label>
+
+    <input
+            id="invoiceId"
+            placeholder="Enter invoice ID"
+    >
+
+    <button id="payButton">
+        Pay with Razorpay
+    </button>
+
+    <h3>Payment Result</h3>
+
+    <pre id="result">Awaiting payment...</pre>
+
+</main>
+
+</body>
+</html>

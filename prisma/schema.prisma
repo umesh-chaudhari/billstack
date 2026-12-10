@@ -54,6 +54,35 @@ enum InvoiceType {
   RENEWAL
 }
 
+enum PaymentProvider {
+  RAZORPAY
+}
+
+enum PaymentIntegrationMode {
+  TEST
+  LIVE
+}
+
+enum PaymentOrderStatus {
+  CREATING
+  CREATED
+  PAID
+  UNKNOWN
+}
+
+enum PaymentStatus {
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentAllocationStatus {
+  UNALLOCATED
+  APPLIED
+  REVIEW_REQUIRED
+}
+
 model Tenant {
   id     String       @id @default(cuid())
   name   String
@@ -62,13 +91,14 @@ model Tenant {
 
   memberships Membership[]
 
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  Customer        Customer[]
-  plans           Plan[]
-  Subscription    Subscription[]
-  invoices        Invoice[]
-  invoiceSequence Int            @default(0)
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+  Customer            Customer[]
+  plans               Plan[]
+  Subscription        Subscription[]
+  invoices            Invoice[]
+  invoiceSequence     Int                        @default(0)
+  paymentIntegrations TenantPaymentIntegration[]
 }
 
 model User {
@@ -238,7 +268,8 @@ model Invoice {
 
   subscription Subscription @relation(fields: [tenantId, subscriptionId], references: [tenantId, id], onDelete: Restrict)
 
-  items InvoiceItem[]
+  items        InvoiceItem[]
+  paymentOrder PaymentOrder?
 
   @@unique([tenantId, id])
   @@unique([tenantId, invoiceNumber])
@@ -262,4 +293,83 @@ model InvoiceItem {
   invoice Invoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict)
 
   @@index([tenantId, invoiceId])
+}
+
+model Payment {
+  id             String @id @default(cuid())
+  tenantId       String
+  paymentOrderId String
+
+  providerPaymentId String @unique
+
+  amount   Int
+  currency String
+
+  status           PaymentStatus
+  allocationStatus PaymentAllocationStatus @default(UNALLOCATED)
+
+  method      String?
+  failureCode String?
+  capturedAt  DateTime?
+
+  providerCreatedAt DateTime?
+  verifiedAt        DateTime  @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  paymentOrder PaymentOrder @relation(fields: [tenantId, paymentOrderId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, paymentOrderId])
+  @@index([tenantId, status, createdAt])
+}
+
+model TenantPaymentIntegration {
+  id       String                 @id @default(cuid())
+  tenantId String
+  provider PaymentProvider        @default(RAZORPAY)
+  mode     PaymentIntegrationMode @default(TEST)
+
+  providerAccountId String?
+  credentialRef     String
+  isActive          Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  paymentOrders PaymentOrder[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, provider, mode])
+}
+
+model PaymentOrder {
+  id            String @id @default(cuid())
+  tenantId      String
+  invoiceId     String
+  integrationId String
+
+  receipt         String  @unique
+  providerOrderId String? @unique
+
+  amount   Int
+  currency String @default("INR")
+
+  status PaymentOrderStatus @default(CREATING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoice Invoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict)
+
+  integration TenantPaymentIntegration @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+
+  payments Payment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, invoiceId])
+  @@index([tenantId, status, createdAt])
 }
