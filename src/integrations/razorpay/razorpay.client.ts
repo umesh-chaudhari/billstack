@@ -86,7 +86,6 @@ const request = async (
     }
 
     try {
-        console.log("Response razor wala", response);
         return await response.json();
     } catch {
         throw new AppError(

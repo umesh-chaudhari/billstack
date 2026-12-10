@@ -49,6 +49,15 @@ enum InvoiceStatus {
   VOID
 }
 
+enum WebhookEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  IGNORED
+  DEAD_LETTER
+}
+
 enum InvoiceType {
   INITIAL
   RENEWAL
@@ -372,4 +381,39 @@ model PaymentOrder {
   @@unique([tenantId, id])
   @@unique([tenantId, invoiceId])
   @@index([tenantId, status, createdAt])
+}
+
+model WebhookEvent {
+  id String @id @default(cuid())
+
+  provider        PaymentProvider @default(RAZORPAY)
+  providerEventId String
+  eventType       String
+
+  providerOrderId   String?
+  providerPaymentId String?
+
+  tenantId String?
+
+  payload Json
+
+  status WebhookEventStatus @default(PENDING)
+
+  attempts    Int      @default(0)
+  nextRetryAt DateTime @default(now())
+
+  lockedAt  DateTime?
+  lockToken String?
+
+  processedAt DateTime?
+  lastError   String?
+
+  receivedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([provider, providerEventId])
+  @@index([status, nextRetryAt])
+  @@index([status, lockedAt])
+  @@index([providerOrderId])
+  @@index([tenantId, receivedAt])
 }

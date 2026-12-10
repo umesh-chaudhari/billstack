@@ -1,6 +1,10 @@
 import app from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
+import {
+    startWebhookWorker,
+    stopWebhookWorker,
+} from "./workers/webhook.worker.js";
 
 const server = app.listen(env.PORT, () => {
     console.log(
@@ -10,6 +14,8 @@ const server = app.listen(env.PORT, () => {
     console.log(
         `Environment: ${env.NODE_ENV}`
     );
+
+    startWebhookWorker();
 });
 
 let shuttingDown = false;
@@ -21,24 +27,40 @@ const shutdown = async (signal: string) => {
 
     shuttingDown = true;
 
-    console.log(`${signal} received. Shutting down...`);
+    console.log(
+        `${signal} received. Shutting down...`
+    );
 
-    server.close(async (serverError) => {
-        try {
-            await prisma.$disconnect();
-
-            if (serverError) {
-                console.error("HTTP server shutdown error:", serverError);
-                process.exitCode = 1;
-                return;
-            }
-
-            console.log("BillStack shut down successfully");
-        } catch (error) {
-            console.error("Database shutdown error:", error);
-            process.exitCode = 1;
+    // Stop accepting new HTTP requests.
+    const httpClosed = new Promise<void>(
+        (resolve, reject) => {
+            server.close((error) => {
+                if (error) {
+                    reject(error);
+                } else {
+                    resolve();
+                }
+            });
         }
-    });
+    );
+
+    try {
+        await Promise.all([
+            httpClosed,
+            stopWebhookWorker(),
+        ]);
+
+        await prisma.$disconnect();
+
+        console.log(
+            "BillStack shut down successfully"
+        );
+
+    } catch (error) {
+        console.error("Shutdown failed", error);
+
+        process.exitCode = 1;
+    }
 };
 
 process.on("SIGTERM", () => {

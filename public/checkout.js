@@ -86,39 +86,14 @@ payButton.addEventListener("click", async () => {
                 color: "#2563eb"
             },
 
-            handler: async function (response) {
-                try {
-                    display("Verifying payment with BillStack...");
+            handler: function (response) {
+                display({
+                    message: "Checkout completed. Awaiting webhook.",
+                    paymentId: response.razorpay_payment_id,
+                    orderId: response.razorpay_order_id
+                });
 
-                    const verified = await apiRequest(
-                        "/payments/verify",
-                        {
-                            paymentOrderId,
-
-                            razorpay_order_id:
-                            response.razorpay_order_id,
-
-                            razorpay_payment_id:
-                            response.razorpay_payment_id,
-
-                            razorpay_signature:
-                            response.razorpay_signature
-                        },
-                        headers
-                    );
-
-                    display(verified);
-
-                } catch (error) {
-                    display(
-                        "Payment verification failed: " +
-                        error.message +
-                        "\nDo not assume the payment failed. " +
-                        "Check Razorpay Dashboard."
-                    );
-                } finally {
-                    payButton.disabled = false;
-                }
+                payButton.disabled = false;
             },
 
             modal: {

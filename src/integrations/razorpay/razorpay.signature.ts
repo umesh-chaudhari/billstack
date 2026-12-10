@@ -32,3 +32,30 @@ export const verifyPaymentSignature = (
         receivedSignature
     );
 };
+
+export const verifyWebhookSignature = (
+    rawBody: Buffer,
+    signature: string,
+    webhookSecret: string
+): boolean => {
+    if (!/^[a-fA-F0-9]{64}$/.test(signature)) {
+        return false;
+    }
+
+    const expectedSignature = createHmac(
+        "sha256",
+        webhookSecret
+    )
+        .update(rawBody)
+        .digest();
+
+    const receivedSignature = Buffer.from(
+        signature,
+        "hex"
+    );
+
+    return timingSafeEqual(
+        expectedSignature,
+        receivedSignature
+    );
+};

@@ -14,6 +14,7 @@ const envSchema = z.object({
     RAZORPAY_KEY_ID: z.string().startsWith("rzp_test_"),
 
     RAZORPAY_KEY_SECRET: z.string().min(1),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(32),
 });
 
 export const env = envSchema.parse(process.env);
