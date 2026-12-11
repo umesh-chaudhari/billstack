@@ -1,10 +1,7 @@
 import app from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
-import {
-    startWebhookWorker,
-    stopWebhookWorker,
-} from "./workers/webhook.worker.js";
+
 
 const server = app.listen(env.PORT, () => {
     console.log(
@@ -15,7 +12,6 @@ const server = app.listen(env.PORT, () => {
         `Environment: ${env.NODE_ENV}`
     );
 
-    startWebhookWorker();
 });
 
 let shuttingDown = false;
@@ -47,7 +43,6 @@ const shutdown = async (signal: string) => {
     try {
         await Promise.all([
             httpClosed,
-            stopWebhookWorker(),
         ]);
 
         await prisma.$disconnect();

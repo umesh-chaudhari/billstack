@@ -15,6 +15,34 @@ const envSchema = z.object({
 
     RAZORPAY_KEY_SECRET: z.string().min(1),
     RAZORPAY_WEBHOOK_SECRET: z.string().min(32),
+    REDIS_URL: z.url(),
+
+    WEBHOOK_WORKER_CONCURRENCY: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .default(5),
+    BILLING_SCAN_INTERVAL_MS: z.coerce
+        .number()
+        .int()
+        .min(1000)
+        .max(3600000)
+        .default(30000),
+
+    BILLING_GRACE_PERIOD_DAYS: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(14)
+        .default(7),
+
+    BILLING_BATCH_SIZE: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(200)
+        .default(50),
 });
 
 export const env = envSchema.parse(process.env);

@@ -43,6 +43,7 @@ const assertInvoicePayable = (
         total: number;
         amountPaid: number;
         currency: string;
+        dueAt: Date;
     }
 ) => {
     if (!["OPEN", "OVERDUE"].includes(invoice.status)) {
@@ -65,6 +66,12 @@ const assertInvoicePayable = (
     ) {
         throw new AppError(
             "Unsupported invoice amount or currency",
+            409
+        );
+    }
+    if (invoice.dueAt <= new Date()) {
+        throw new AppError(
+            "Invoice payment deadline has expired",
             409
         );
     }
@@ -279,6 +286,9 @@ export const createPaymentOrder = async (
             },
             subscription: {
                 status: "PENDING",
+            },
+            dueAt: {
+                gt: new Date(),
             },
         },
     });
@@ -503,6 +513,7 @@ export const applyVerifiedPayment = async (
                 ["OPEN", "OVERDUE"].includes(invoice.status) &&
                 invoice.amountPaid === 0 &&
                 invoice.type === "INITIAL" &&
+                invoice.dueAt > now &&
                 subscription.status === "PENDING";
 
             if (!canApply) {

@@ -9,6 +9,10 @@ import type {
     ListInvoicesInput,
 } from "./invoice.validation.js";
 
+import {
+    getNextBillingDate,
+} from "../../utils/billingDate.js";
+
 const invoiceInclude = {
     items: {
         orderBy: {
@@ -342,4 +346,184 @@ export const voidOutstandingInvoices = async (
             voidedAt: new Date(),
         },
     });
+};
+
+export const createRenewalInvoice = async (
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    subscriptionId: string,
+    gracePeriodDays: number
+) => {
+    // Caller must hold the subscription row lock.
+
+    const subscription =
+        await tx.subscription.findUnique({
+            where: {
+                tenantId_id: {
+                    tenantId,
+                    id: subscriptionId,
+                },
+            },
+
+            include: {
+                customer: {
+                    select: {
+                        name: true,
+                        email: true,
+                        address: true,
+                    },
+                },
+
+                planPrice: {
+                    include: {
+                        plan: {
+                            select: {
+                                name: true,
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+    if (!subscription) {
+        throw new AppError(
+            "Subscription not found",
+            404
+        );
+    }
+
+    if (
+        !subscription.currentPeriodEnd ||
+        subscription.billingAnchorDay === null
+    ) {
+        throw new AppError(
+            "Subscription billing period is missing",
+            500
+        );
+    }
+
+    const nextCycle =
+        subscription.billingCycle + 1;
+
+    const existingInvoice =
+        await tx.invoice.findUnique({
+            where: {
+                tenantId_subscriptionId_billingCycle: {
+                    tenantId,
+                    subscriptionId,
+                    billingCycle: nextCycle,
+                },
+            },
+        });
+
+    if (existingInvoice) {
+        return existingInvoice;
+    }
+
+    if (
+        subscription.status !== "ACTIVE" ||
+        subscription.cancelAtPeriodEnd
+    ) {
+        throw new AppError(
+            "Subscription is not eligible for renewal",
+            409
+        );
+    }
+
+    const periodStart =
+        subscription.currentPeriodEnd;
+
+    const periodEnd = getNextBillingDate(
+        periodStart,
+        subscription.billingAnchorDay
+    );
+
+    const issuedAt = new Date();
+
+    if (periodStart > issuedAt) {
+        throw new AppError(
+            "Subscription renewal is not due yet",
+            409
+        );
+    }
+
+    const dueAt = new Date(
+        periodStart.getTime() +
+        gracePeriodDays * 24 * 60 * 60 * 1000
+    );
+
+    // Do not issue a new payable invoice
+    // after the entire grace period has elapsed.
+    if (dueAt <= issuedAt) {
+        throw new AppError(
+            "Renewal grace period has elapsed",
+            409
+        );
+    }
+
+    const invoiceNumber =
+        await generateInvoiceNumber(
+            tx,
+            tenantId
+        );
+
+    const invoice = await tx.invoice.create({
+        data: {
+            tenantId,
+            subscriptionId,
+
+            invoiceNumber,
+
+            type: "RENEWAL",
+
+            status: "OPEN",
+
+            billingCycle: nextCycle,
+
+            customerName:
+            subscription.customer.name,
+
+            customerEmail:
+            subscription.customer.email,
+
+            customerAddress:
+            subscription.customer.address,
+
+            subtotal: subscription.amount,
+
+            taxAmount: 0,
+
+            total: subscription.amount,
+
+            amountPaid: 0,
+
+            currency: subscription.currency,
+
+            periodStart,
+            periodEnd,
+
+            issuedAt,
+            dueAt,
+        },
+    });
+
+    await tx.invoiceItem.create({
+        data: {
+            tenantId,
+
+            invoiceId: invoice.id,
+
+            description:
+                `${subscription.planPrice.plan.name} - Monthly renewal`,
+
+            quantity: 1,
+
+            unitAmount: subscription.amount,
+
+            amount: subscription.amount,
+        },
+    });
+
+    return invoice;
 };

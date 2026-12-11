@@ -231,14 +231,17 @@ model Subscription {
 
   customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
 
-  planPrice PlanPrice @relation(fields: [tenantId, planId, planPriceVersion], references: [tenantId, planId, version], onDelete: Restrict)
-  invoices  Invoice[]
+  planPrice    PlanPrice @relation(fields: [tenantId, planId, planPriceVersion], references: [tenantId, planId, version], onDelete: Restrict)
+  invoices     Invoice[]
+  billingCycle Int       @default(0)
+  graceEndsAt  DateTime?
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId, status])
   @@index([tenantId, planId, status])
   @@index([tenantId, status, createdAt])
   @@index([status, nextBillingAt])
+  @@index([status, graceEndsAt])
 }
 
 model Invoice {
