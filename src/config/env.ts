@@ -43,6 +43,19 @@ const envSchema = z.object({
         .min(1)
         .max(200)
         .default(50),
+    RECONCILIATION_INTERVAL_MS: z.coerce
+        .number()
+        .int()
+        .min(10000)
+        .max(3600000)
+        .default(60000),
+
+    RECONCILIATION_BATCH_SIZE: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(20),
 });
 
 export const env = envSchema.parse(process.env);

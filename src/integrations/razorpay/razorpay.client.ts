@@ -9,6 +9,7 @@ export type RazorpayCredentials = {
 
 const BASE_URL = "https://api.razorpay.com/v1";
 
+
 const orderSchema = z.object({
     id: z.string(),
     amount: z.number().int(),
@@ -29,6 +30,73 @@ const paymentSchema = z.object({
     error_code: z.string().nullish(),
     created_at: z.number().int(),
 });
+
+const orderCollectionSchema = z.object({
+    items: z.array(orderSchema),
+});
+
+export const findRazorpayOrdersByReceipt = async (
+    credentials: RazorpayCredentials,
+
+    receipt: string
+): Promise<RazorpayOrder[]> => {
+
+    const params = new URLSearchParams({
+        receipt,
+        count: "100",
+    });
+
+    const response = await request(
+        credentials,
+        `/orders?${params.toString()}`,
+        "GET"
+    );
+
+    const result =
+        orderCollectionSchema.safeParse(response);
+
+    if (!result.success) {
+        throw new AppError(
+            "Invalid provider order collection",
+            502
+        );
+    }
+
+    return result.data.items.filter(
+        order => order.receipt === receipt
+    );
+};
+
+const paymentCollectionSchema = z.object({
+    items: z.array(paymentSchema),
+});
+
+export const fetchRazorpayOrderPayments = async (
+    credentials: RazorpayCredentials,
+
+    orderId: string
+): Promise<RazorpayPayment[]> => {
+
+    const response = await request(
+        credentials,
+
+        `/orders/${encodeURIComponent(orderId)}/payments`,
+
+        "GET"
+    );
+
+    const result =
+        paymentCollectionSchema.safeParse(response);
+
+    if (!result.success) {
+        throw new AppError(
+            "Invalid provider payment collection",
+            502
+        );
+    }
+
+    return result.data.items;
+};
 
 export type RazorpayOrder =
     z.infer<typeof orderSchema>;

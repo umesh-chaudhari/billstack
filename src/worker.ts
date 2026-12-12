@@ -18,6 +18,25 @@ import {
     createBillingWorker,
 } from "./workers/billing.worker.js";
 
+import { env } from "./config/env.js";
+
+import {
+    createScheduledJobResources,
+} from "./queues/scheduled.queue.js";
+
+import {
+    QUEUE_NAMES,
+    JOB_NAMES,
+} from "./queues/queue.names.js";
+
+import {
+    generatePaymentReminders,
+} from "./modules/reminders/reminder.service.js";
+
+import {
+    processReconciliationBatch,
+} from "./modules/reconciliation/reconciliation.service.js";
+
 const webhookQueueResources =
     createWebhookQueue();
 
@@ -30,14 +49,54 @@ const webhookWorkerResources =
 const billingWorkerResources =
     createBillingWorker();
 
+const reminderResources =
+    createScheduledJobResources({
+        queueName:
+        QUEUE_NAMES.NOTIFICATIONS,
+
+        jobName:
+        JOB_NAMES.GENERATE_PAYMENT_REMINDERS,
+
+        schedulerId:
+            "payment-reminder-scheduler",
+
+        intervalMs: 60000,
+
+        processor:
+        generatePaymentReminders,
+    });
+
+const reconciliationResources =
+    createScheduledJobResources({
+
+        queueName:
+        QUEUE_NAMES.RECONCILIATION,
+
+        jobName:
+        JOB_NAMES.RECONCILE_PAYMENT_ORDERS,
+
+        schedulerId:
+            "payment-reconciliation-scheduler",
+
+        intervalMs:
+        env.RECONCILIATION_INTERVAL_MS,
+
+        processor:
+        processReconciliationBatch,
+    });
+
 const queues = [
     webhookQueueResources.queue,
     billingQueueResources.queue,
+    reminderResources.queue,
+    reconciliationResources.queue,
 ];
 
 const workers = [
     webhookWorkerResources.worker,
     billingWorkerResources.worker,
+    reminderResources.worker,
+    reconciliationResources.worker,
 ];
 
 const connections = [
@@ -45,8 +104,11 @@ const connections = [
     billingQueueResources.connection,
     webhookWorkerResources.connection,
     billingWorkerResources.connection,
+    reminderResources.producerConnection,
+    reminderResources.workerConnection,
+    reconciliationResources.producerConnection,
+    reconciliationResources.workerConnection,
 ];
-
 for (const connection of connections) {
     connection.on("error", (error) => {
         console.error(
@@ -172,6 +234,17 @@ const bootstrap = async () => {
     await registerBillingScheduler(
         billingQueueResources.queue
     );
+    await reminderResources.registerScheduler();
+
+    await reconciliationResources.registerScheduler();
+
+    console.info(
+        "Payment reminder scheduler registered"
+    );
+
+    console.info(
+        "Payment reconciliation scheduler registered"
+    );
 
     if (shuttingDown) {
         return;
@@ -188,12 +261,11 @@ const bootstrap = async () => {
     console.info(
         "Monthly billing scheduler registered"
     );
-
-    await Promise.all([
-        webhookWorkerResources.worker.run(),
-
-        billingWorkerResources.worker.run(),
-    ]);
+    await Promise.all(
+        workers.map(
+            worker => worker.run()
+        )
+    );
 };
 
 void bootstrap().catch(async (error) => {

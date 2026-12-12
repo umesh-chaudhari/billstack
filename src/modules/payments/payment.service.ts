@@ -31,6 +31,14 @@ import {
     resolvePaymentCredentials,
 } from "./payment.integration.js";
 
+import {
+    isInvoiceEligibleForPayment,
+} from "./payment.eligibility.js";
+
+import {
+    assertTransition as assertSubscriptionTransition,
+} from "../subscriptions/subscription.lifecycle.js";
+
 import type {
     CreatePaymentOrderInput,
     VerifyPaymentInput,
@@ -156,8 +164,11 @@ export const createPaymentOrder = async (
 
             // Renewal processing will be added later.
             if (
-                invoice.type !== "INITIAL" ||
-                invoice.subscription.status !== "PENDING"
+                !isInvoiceEligibleForPayment(
+                    invoice,
+                    invoice.subscription,
+                    new Date()
+                )
             ) {
                 throw new AppError(
                     "Invoice cannot currently accept payment",
@@ -277,23 +288,31 @@ export const createPaymentOrder = async (
         }
     }
 
-    const payableInvoice = await prisma.invoice.findFirst({
-        where: {
-            id: order.invoiceId,
-            tenantId,
-            status: {
-                in: ["OPEN", "OVERDUE"],
+    const payableInvoice =
+        await prisma.invoice.findUnique({
+            where: {
+                tenantId_id: {
+                    tenantId,
+                    id: order.invoiceId,
+                },
             },
-            subscription: {
-                status: "PENDING",
-            },
-            dueAt: {
-                gt: new Date(),
-            },
-        },
-    });
 
-    if (!payableInvoice) {
+            include: {
+                subscription: true,
+            },
+        });
+
+    if (
+        !payableInvoice ||
+
+        !isInvoiceEligibleForPayment(
+            payableInvoice,
+            payableInvoice.subscription,
+            new Date()
+        ) ||
+
+        !order.providerOrderId
+    ) {
         throw new AppError(
             "Invoice is no longer payable",
             409
@@ -509,12 +528,12 @@ export const applyVerifiedPayment = async (
                 providerPayment.currency === order.currency &&
                 order.amount === invoice.total &&
                 order.currency === invoice.currency &&
-                order.status !== "PAID" &&
-                ["OPEN", "OVERDUE"].includes(invoice.status) &&
-                invoice.amountPaid === 0 &&
-                invoice.type === "INITIAL" &&
-                invoice.dueAt > now &&
-                subscription.status === "PENDING";
+                order.status === "CREATED" &&
+                isInvoiceEligibleForPayment(
+                    invoice,
+                    subscription,
+                    now
+                );
 
             if (!canApply) {
                 const flaggedPayment = await tx.payment.update({
@@ -533,8 +552,68 @@ export const applyVerifiedPayment = async (
                 };
             }
 
-            const billingPeriod =
-                createInitialBillingPeriod(now);
+            let periodStart: Date;
+            let periodEnd: Date;
+
+            let subscriptionUpdate:
+                Prisma.SubscriptionUncheckedUpdateInput;
+
+            if (invoice.type === "INITIAL") {
+
+                assertSubscriptionTransition(
+                    subscription.status,
+                    "ACTIVE"
+                );
+
+                const billingPeriod =
+                    createInitialBillingPeriod(now);
+
+                periodStart =
+                    billingPeriod.currentPeriodStart;
+
+                periodEnd =
+                    billingPeriod.currentPeriodEnd;
+
+                subscriptionUpdate = {
+                    ...billingPeriod,
+
+                    status: "ACTIVE",
+
+                    billingCycle: 0,
+
+                    graceEndsAt: null,
+                };
+
+            } else {
+
+                if (
+                    !invoice.periodStart ||
+                    !invoice.periodEnd
+                ) {
+                    throw new AppError(
+                        "Renewal invoice billing period is missing",
+                        500
+                    );
+                }
+
+                assertSubscriptionTransition(
+                    subscription.status,
+                    "ACTIVE"
+                );
+
+                periodStart = invoice.periodStart;
+
+                periodEnd = invoice.periodEnd;
+
+                subscriptionUpdate = {
+                    status: "ACTIVE",
+                    billingCycle: invoice.billingCycle,
+                    currentPeriodStart: periodStart,
+                    currentPeriodEnd: periodEnd,
+                    nextBillingAt: periodEnd,
+                    graceEndsAt: null,
+                };
+            }
 
             const paidInvoice = await tx.invoice.update({
                 where: {
@@ -543,17 +622,12 @@ export const applyVerifiedPayment = async (
                         id: invoice.id,
                     },
                 },
-
                 data: {
                     status: "PAID",
                     amountPaid: invoice.total,
                     paidAt: now,
-
-                    periodStart:
-                    billingPeriod.currentPeriodStart,
-
-                    periodEnd:
-                    billingPeriod.currentPeriodEnd,
+                    periodStart,
+                    periodEnd,
                 },
             });
 
@@ -566,10 +640,7 @@ export const applyVerifiedPayment = async (
                         },
                     },
 
-                    data: {
-                        status: "ACTIVE",
-                        ...billingPeriod,
-                    },
+                    data: subscriptionUpdate,
                 });
 
             await tx.paymentOrder.update({

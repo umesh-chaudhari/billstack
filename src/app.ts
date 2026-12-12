@@ -11,6 +11,8 @@ import planRoutes from "./modules/plans/plan.routes.js";
 import invoiceRoutes from "./modules/invoices/invoice.routes.js";
 import paymentRoutes from "./modules/payments/payment.routes.js";
 import webhookRoutes from "./modules/webhooks/webhook.routes.js";
+import reminderRoutes from
+        "./modules/reminders/reminder.routes.js";
 import {
     errorHandler,
     notFoundHandler,
@@ -47,14 +49,11 @@ app.use("/api/v1/plans", planRoutes);
 app.use("/api/v1/subscriptions", subscriptionRoutes);
 app.use("/api/v1/invoices", invoiceRoutes);
 app.use("/api/v1/payments", paymentRoutes);
-
+app.use(
+    "/api/v1/reminders",
+    reminderRoutes
+);
 app.use(notFoundHandler);
-app.use(errorHandler);
-
-// 404 handler must come after all routes.
-app.use(notFoundHandler);
-
-// Error handler must be last.
 app.use(errorHandler);
 
 export default app;

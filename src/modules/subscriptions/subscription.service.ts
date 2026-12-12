@@ -481,6 +481,7 @@ export const cancelSubscription = async (
                     endedAt: now,
 
                     nextBillingAt: null,
+                    graceEndsAt: null,
 
                     cancellationReason:
                         input.reason ??

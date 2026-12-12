@@ -11,4 +11,10 @@ export const JOB_NAMES = {
 
     SCAN_DUE_SUBSCRIPTIONS:
         "scan-due-subscriptions",
+
+    GENERATE_PAYMENT_REMINDERS:
+        "generate-payment-reminders",
+
+    RECONCILE_PAYMENT_ORDERS:
+        "reconcile-payment-orders",
 } as const;

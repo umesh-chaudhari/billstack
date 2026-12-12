@@ -63,6 +63,12 @@ enum InvoiceType {
   RENEWAL
 }
 
+enum PaymentReminderType {
+  INVOICE_ISSUED
+  PAYMENT_DUE_SOON
+  FINAL_REMINDER
+}
+
 enum PaymentProvider {
   RAZORPAY
 }
@@ -282,6 +288,7 @@ model Invoice {
 
   items        InvoiceItem[]
   paymentOrder PaymentOrder?
+  reminders    PaymentReminder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, invoiceNumber])
@@ -381,8 +388,14 @@ model PaymentOrder {
 
   payments Payment[]
 
+  reconcileAfter    DateTime  @default(now())
+  reconcileAttempts Int       @default(0)
+  lastReconciledAt  DateTime?
+  reconcileError    String?
+
   @@unique([tenantId, id])
   @@unique([tenantId, invoiceId])
+  @@index([status, reconcileAfter])
   @@index([tenantId, status, createdAt])
 }
 
@@ -419,4 +432,18 @@ model WebhookEvent {
   @@index([status, lockedAt])
   @@index([providerOrderId])
   @@index([tenantId, receivedAt])
+}
+
+model PaymentReminder {
+  id        String              @id @default(cuid())
+  tenantId  String
+  invoiceId String
+  type      PaymentReminderType
+
+  createdAt DateTime @default(now())
+
+  invoice Invoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, invoiceId, type])
+  @@index([tenantId, createdAt])
 }
