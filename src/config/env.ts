@@ -56,6 +56,25 @@ const envSchema = z.object({
         .min(1)
         .max(100)
         .default(20),
+    API_RATE_LIMIT: z.coerce.number()
+        .int()
+        .positive()
+        .default(300),
+
+    AUTH_RATE_LIMIT: z.coerce.number()
+        .int()
+        .positive()
+        .default(10),
+
+    PAYMENT_RATE_LIMIT: z.coerce.number()
+        .int()
+        .positive()
+        .default(30),
+
+    CORS_ALLOWED_ORIGINS: z.string()
+        .default(
+            "http://localhost:5500,http://127.0.0.1:5500"
+        ),
 });
 
 export const env = envSchema.parse(process.env);

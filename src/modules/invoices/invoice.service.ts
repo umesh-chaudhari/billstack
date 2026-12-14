@@ -5,6 +5,11 @@ import type {
     Prisma,
 } from "../../../generated/prisma/client.js";
 
+import {
+    writeAuditLog,
+} from "../audit/audit.service.js";
+
+
 import type {
     ListInvoicesInput,
 } from "./invoice.validation.js";
@@ -327,13 +332,31 @@ export const getInvoiceById = async (
 export const voidOutstandingInvoices = async (
     tx: Prisma.TransactionClient,
     tenantId: string,
-    subscriptionId: string
+
+    subscriptionId: string,
+
+    systemSource?: string
 ) => {
     // Caller must hold the subscription row lock.
 
-    return tx.invoice.updateMany({
+    const invoices = await tx.invoice.findMany({
         where: {
             tenantId,
+
+            subscriptionId,
+
+            status: {
+                in: ["OPEN", "OVERDUE"],
+            },
+        },
+    });
+
+    const voidedAt = new Date();
+
+    const result = await tx.invoice.updateMany({
+        where: {
+            tenantId,
+
             subscriptionId,
 
             status: {
@@ -343,9 +366,42 @@ export const voidOutstandingInvoices = async (
 
         data: {
             status: "VOID",
-            voidedAt: new Date(),
+
+            voidedAt,
         },
     });
+
+    for (const invoice of invoices) {
+
+        await writeAuditLog(tx, {
+            tenantId,
+
+            systemSource,
+
+            action: "INVOICE_VOIDED",
+
+            entityType: "INVOICE",
+
+            entityId: invoice.id,
+
+            before: {
+                status: invoice.status,
+            },
+
+            after: {
+                status: "VOID",
+
+                voidedAt:
+                    voidedAt.toISOString(),
+            },
+
+            metadata: {
+                subscriptionId,
+            },
+        });
+    }
+
+    return result;
 };
 
 export const createRenewalInvoice = async (

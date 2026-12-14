@@ -2,6 +2,9 @@ import type { RequestHandler } from "express";
 
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../utils/AppError.js";
+import {
+    updateRequestContext,
+} from "../utils/requestContext.js";
 
 export const tenantContext: RequestHandler = async (
     req,
@@ -66,6 +69,12 @@ export const tenantContext: RequestHandler = async (
         slug: membership.tenant.slug,
         role: membership.role,
     };
+
+    updateRequestContext({
+        tenantId: req.tenant.id,
+
+        role: req.tenant.role,
+    });
 
     return next();
 };

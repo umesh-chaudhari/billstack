@@ -379,7 +379,9 @@ export const processNextWebhook = async (
 
             order.id,
 
-            providerPayment
+            providerPayment,
+
+            "WEBHOOK_WORKER"
         );
 
         await completeWebhook(

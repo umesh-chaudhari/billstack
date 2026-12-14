@@ -14,6 +14,7 @@ const SALT_ROUNDS = 12;
 
 const createAccessToken = (userId: string): string => {
     return jwt.sign({}, env.JWT_ACCESS_SECRET, {
+        algorithm: "HS256",
         subject: userId,
         expiresIn: 15 * 60,
         issuer: "billstack-api",

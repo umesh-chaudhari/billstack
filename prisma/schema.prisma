@@ -78,6 +78,52 @@ enum PaymentIntegrationMode {
   LIVE
 }
 
+enum AuditActorType {
+  USER
+  SYSTEM
+}
+
+enum AuditEntityType {
+  TENANT
+  USER
+  CUSTOMER
+  PLAN
+  SUBSCRIPTION
+  INVOICE
+  PAYMENT
+  PAYMENT_ORDER
+  PAYMENT_INTEGRATION
+}
+
+enum AuditAction {
+  CUSTOMER_CREATED
+  CUSTOMER_UPDATED
+  CUSTOMER_DELETED
+
+  PLAN_CREATED
+  PLAN_UPDATED
+  PLAN_PRICE_CHANGED
+  PLAN_ACTIVATED
+  PLAN_DEACTIVATED
+
+  SUBSCRIPTION_CREATED
+  SUBSCRIPTION_ACTIVATED
+  SUBSCRIPTION_RENEWED
+  SUBSCRIPTION_CANCELLED
+  SUBSCRIPTION_CANCELLATION_SCHEDULED
+  SUBSCRIPTION_CANCELLATION_REVOKED
+  SUBSCRIPTION_EXPIRED
+  SUBSCRIPTION_PAST_DUE
+
+  INVOICE_CREATED
+  INVOICE_PAID
+  INVOICE_VOIDED
+
+  PAYMENT_ALLOCATED
+  PAYMENT_REVIEW_REQUIRED
+  PAYMENT_ORDER_RECOVERED
+}
+
 enum PaymentOrderStatus {
   CREATING
   CREATED
@@ -114,6 +160,7 @@ model Tenant {
   invoices            Invoice[]
   invoiceSequence     Int                        @default(0)
   paymentIntegrations TenantPaymentIntegration[]
+  auditLogs           AuditLog[]
 }
 
 model User {
@@ -446,4 +493,34 @@ model PaymentReminder {
 
   @@unique([tenantId, invoiceId, type])
   @@index([tenantId, createdAt])
+}
+
+model AuditLog {
+  id       String @id @default(cuid())
+  tenantId String
+
+  actorType   AuditActorType
+  actorUserId String?
+  actorRole   MemberRole?
+  source      String
+
+  action     AuditAction
+  entityType AuditEntityType
+  entityId   String
+
+  requestId String?
+
+  before   Json?
+  after    Json?
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt, id])
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@index([tenantId, actorUserId, createdAt])
+  @@index([tenantId, action, createdAt])
+  @@index([requestId])
 }

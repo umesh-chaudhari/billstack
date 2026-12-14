@@ -39,6 +39,10 @@ import {
     assertTransition as assertSubscriptionTransition,
 } from "../subscriptions/subscription.lifecycle.js";
 
+import {
+    writeAuditLog,
+} from "../audit/audit.service.js";
+
 import type {
     CreatePaymentOrderInput,
     VerifyPaymentInput,
@@ -343,7 +347,13 @@ export const createPaymentOrder = async (
 export const applyVerifiedPayment = async (
     tenantId: string,
     paymentOrderId: string,
-    providerPayment: RazorpayPayment
+    providerPayment: RazorpayPayment,
+    source:
+        | "CHECKOUT_VERIFICATION"
+        | "WEBHOOK_WORKER"
+        | "RECONCILIATION_WORKER"
+    = "CHECKOUT_VERIFICATION"
+
 ) => {
     return prisma.$transaction(
         async (tx) => {
@@ -546,6 +556,37 @@ export const applyVerifiedPayment = async (
                     },
                 });
 
+                await writeAuditLog(tx, {
+                    tenantId,
+
+                    systemSource: source,
+
+                    action: "PAYMENT_REVIEW_REQUIRED",
+
+                    entityType: "PAYMENT",
+
+                    entityId: flaggedPayment.id,
+
+                    after: {
+                        status: "CAPTURED",
+
+                        allocationStatus:
+                            "REVIEW_REQUIRED",
+                    },
+
+                    metadata: {
+                        invoiceId: invoice.id,
+
+                        subscriptionId: subscription.id,
+
+                        providerPaymentId:
+                        providerPayment.id,
+
+                        amount: providerPayment.amount,
+                    },
+                });
+
+
                 return {
                     payment: flaggedPayment,
                     invoice,
@@ -666,6 +707,107 @@ export const applyVerifiedPayment = async (
                         allocationStatus: "APPLIED",
                     },
                 });
+
+
+            await writeAuditLog(tx, {
+                tenantId,
+
+                systemSource: source,
+
+                action: "PAYMENT_ALLOCATED",
+
+                entityType: "PAYMENT",
+
+                entityId: appliedPayment.id,
+
+                after: {
+                    status: "CAPTURED",
+
+                    allocationStatus: "APPLIED",
+
+                    amount: appliedPayment.amount,
+
+                    currency: appliedPayment.currency,
+                },
+
+                metadata: {
+                    providerPaymentId:
+                    providerPayment.id,
+
+                    invoiceId: invoice.id,
+
+                    subscriptionId: subscription.id,
+                },
+            });
+
+            await writeAuditLog(tx, {
+                tenantId,
+
+                systemSource: source,
+
+                action: "INVOICE_PAID",
+
+                entityType: "INVOICE",
+
+                entityId: invoice.id,
+
+                before: {
+                    status: invoice.status,
+
+                    amountPaid: invoice.amountPaid,
+                },
+
+                after: {
+                    status: "PAID",
+
+                    amountPaid: invoice.total,
+                },
+
+                metadata: {
+                    paymentId: appliedPayment.id,
+                },
+            });
+
+            await writeAuditLog(tx, {
+                tenantId,
+
+                systemSource: source,
+
+                action:
+                    invoice.type === "INITIAL"
+                        ? "SUBSCRIPTION_ACTIVATED"
+                        : "SUBSCRIPTION_RENEWED",
+
+                entityType: "SUBSCRIPTION",
+
+                entityId: subscription.id,
+
+                before: {
+                    status: subscription.status,
+
+                    billingCycle: subscription.billingCycle,
+                },
+
+                after: {
+                    status: activeSubscription.status,
+
+                    billingCycle:
+                    activeSubscription.billingCycle,
+
+                    currentPeriodStart:
+                        periodStart.toISOString(),
+
+                    currentPeriodEnd:
+                        periodEnd.toISOString(),
+                },
+
+                metadata: {
+                    invoiceId: invoice.id,
+
+                    paymentId: appliedPayment.id,
+                },
+            });
+
 
             return {
                 payment: appliedPayment,

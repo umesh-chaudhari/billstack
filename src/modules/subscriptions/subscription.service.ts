@@ -19,6 +19,9 @@ import {
     createInitialInvoice,
     voidOutstandingInvoices,
 } from "../invoices/invoice.service.js";
+import {
+    writeAuditLog,
+} from "../audit/audit.service.js";
 
 const liveStatuses = [
     "PENDING",
@@ -193,6 +196,60 @@ export const createSubscription = async (
                     tenantId,
                     subscription.id
                 );
+                await writeAuditLog(tx, {
+                    tenantId,
+
+                    action: "SUBSCRIPTION_CREATED",
+
+                    entityType: "SUBSCRIPTION",
+
+                    entityId: subscription.id,
+
+                    after: {
+                        status: subscription.status,
+
+                        customerId: subscription.customerId,
+
+                        planId: subscription.planId,
+
+                        amount: subscription.amount,
+
+                        currency: subscription.currency,
+
+                        planPriceVersion:
+                        subscription.planPriceVersion,
+                    },
+
+                    metadata: {
+                        invoiceId: invoice.id,
+
+                        invoiceNumber: invoice.invoiceNumber,
+                    },
+                });
+
+                await writeAuditLog(tx, {
+                    tenantId,
+
+                    action: "INVOICE_CREATED",
+
+                    entityType: "INVOICE",
+
+                    entityId: invoice.id,
+
+                    after: {
+                        status: invoice.status,
+
+                        total: invoice.total,
+
+                        billingCycle: invoice.billingCycle,
+
+                        type: invoice.type,
+                    },
+
+                    metadata: {
+                        subscriptionId: subscription.id,
+                    },
+                });
 
                 return {
                     ...subscription,
@@ -431,24 +488,57 @@ export const cancelSubscription = async (
                     return subscription;
                 }
 
-                return tx.subscription.update({
-                    where: {
-                        tenantId_id: {
-                            tenantId,
-                            id: subscriptionId,
+                const updatedSubscription =
+                    await tx.subscription.update({
+                        where: {
+                            tenantId_id: {
+                                tenantId,
+                                id: subscriptionId,
+                            },
                         },
+
+                        data: {
+                            cancelAtPeriodEnd: true,
+
+                            cancelRequestedAt: now,
+
+                            cancellationReason:
+                                input.reason ?? null,
+                        },
+
+                        include: subscriptionInclude,
+                    });
+
+                await writeAuditLog(tx, {
+                    tenantId,
+
+                    action:
+                        "SUBSCRIPTION_CANCELLATION_SCHEDULED",
+
+                    entityType: "SUBSCRIPTION",
+
+                    entityId: subscriptionId,
+
+                    before: {
+                        status: subscription.status,
+
+                        cancelAtPeriodEnd: false,
                     },
 
-                    data: {
+                    after: {
+                        status: subscription.status,
+
                         cancelAtPeriodEnd: true,
-
-                        cancelRequestedAt: now,
-
-                        cancellationReason: input.reason ?? null,
                     },
 
-                    include: subscriptionInclude,
+                    metadata: {
+                        effectiveAt:
+                            subscription.currentPeriodEnd
+                                ?.toISOString() ?? null,
+                    },
                 });
+
+                return updatedSubscription;
             }
 
             assertTransition(
@@ -461,35 +551,68 @@ export const cancelSubscription = async (
                 subscriptionId
             );
 
-            return tx.subscription.update({
-                where: {
-                    tenantId_id: {
-                        tenantId,
-                        id: subscriptionId,
+            const cancelledSubscription =
+                await tx.subscription.update({
+                    where: {
+                        tenantId_id: {
+                            tenantId,
+                            id: subscriptionId,
+                        },
                     },
+
+                    data: {
+                        status: "CANCELLED",
+
+                        cancelAtPeriodEnd: false,
+
+                        cancelRequestedAt: now,
+
+                        cancelledAt: now,
+
+                        endedAt: now,
+
+                        nextBillingAt: null,
+
+                        graceEndsAt: null,
+
+                        cancellationReason:
+                            input.reason ??
+                            subscription.cancellationReason,
+                    },
+
+                    include: subscriptionInclude,
+                });
+
+            await writeAuditLog(tx, {
+                tenantId,
+
+                action: "SUBSCRIPTION_CANCELLED",
+
+                entityType: "SUBSCRIPTION",
+
+                entityId: subscriptionId,
+
+                before: {
+                    status: subscription.status,
+
+                    cancelAtPeriodEnd:
+                    subscription.cancelAtPeriodEnd,
                 },
 
-                data: {
+                after: {
                     status: "CANCELLED",
 
                     cancelAtPeriodEnd: false,
 
-                    cancelRequestedAt: now,
-
-                    cancelledAt: now,
-
-                    endedAt: now,
-
-                    nextBillingAt: null,
-                    graceEndsAt: null,
-
-                    cancellationReason:
-                        input.reason ??
-                        subscription.cancellationReason,
+                    endedAt: now.toISOString(),
                 },
 
-                include: subscriptionInclude,
+                metadata: {
+                    mode: "IMMEDIATE",
+                },
             });
+
+            return cancelledSubscription;
         },
 
         {
@@ -528,22 +651,46 @@ export const undoCancellation = async (
                 return subscription;
             }
 
-            return await tx.subscription.update({
-                where: {
-                    tenantId_id: {
-                        tenantId,
-                        id: subscriptionId,
+            const updatedSubscription =
+                await tx.subscription.update({
+                    where: {
+                        tenantId_id: {
+                            tenantId,
+                            id: subscriptionId,
+                        },
                     },
+
+                    data: {
+                        cancelAtPeriodEnd: false,
+
+                        cancelRequestedAt: null,
+
+                        cancellationReason: null,
+                    },
+
+                    include: subscriptionInclude,
+                });
+
+            await writeAuditLog(tx, {
+                tenantId,
+
+                action:
+                    "SUBSCRIPTION_CANCELLATION_REVOKED",
+
+                entityType: "SUBSCRIPTION",
+
+                entityId: subscriptionId,
+
+                before: {
+                    cancelAtPeriodEnd: true,
                 },
 
-                data: {
+                after: {
                     cancelAtPeriodEnd: false,
-                    cancelRequestedAt: null,
-                    cancellationReason: null,
                 },
-
-                include: subscriptionInclude,
             });
+
+            return updatedSubscription;
         },
 
         {

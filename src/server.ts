@@ -1,7 +1,9 @@
 import app from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
-
+import {
+    rateLimitRedis,
+} from "./middleware/rateLimiter.js";
 
 const server = app.listen(env.PORT, () => {
     console.log(
@@ -45,6 +47,7 @@ const shutdown = async (signal: string) => {
             httpClosed,
         ]);
 
+        rateLimitRedis.disconnect();
         await prisma.$disconnect();
 
         console.log(

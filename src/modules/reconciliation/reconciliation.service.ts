@@ -304,7 +304,8 @@ export const processNextReconciliation =
 
                         order.id,
 
-                        payment
+                        payment,
+                        "RECONCILIATION_WORKER"
                     );
 
                 if (

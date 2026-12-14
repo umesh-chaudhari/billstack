@@ -8,6 +8,11 @@ import type {
     Prisma,
 } from "../../../generated/prisma/client.js";
 
+
+import {
+    writeAuditLog,
+} from "../audit/audit.service.js";
+
 import {
     createRenewalInvoice,
     voidOutstandingInvoices,
@@ -47,36 +52,70 @@ const terminateSubscription = async (
     await voidOutstandingInvoices(
         tx,
         tenantId,
-        subscriptionId
+        subscriptionId,
+        "BILLING_WORKER"
     );
 
-    return tx.subscription.update({
-        where: {
-            tenantId_id: {
-                tenantId,
-                id: subscriptionId,
+    const terminatedSubscription =
+        await tx.subscription.update({
+            where: {
+                tenantId_id: {
+                    tenantId,
+
+                    id: subscriptionId,
+                },
             },
+
+            data: {
+                status: targetStatus,
+
+                endedAt,
+
+                cancelledAt:
+                    targetStatus === "CANCELLED"
+                        ? endedAt
+                        : null,
+
+                cancellationReason: reason,
+
+                cancelAtPeriodEnd: false,
+
+                nextBillingAt: null,
+
+                graceEndsAt: null,
+            },
+        });
+
+    await writeAuditLog(tx, {
+        tenantId,
+
+        systemSource: "BILLING_WORKER",
+
+        action:
+            targetStatus === "EXPIRED"
+                ? "SUBSCRIPTION_EXPIRED"
+                : "SUBSCRIPTION_CANCELLED",
+
+        entityType: "SUBSCRIPTION",
+
+        entityId: subscriptionId,
+
+        before: {
+            status: currentStatus,
         },
 
-        data: {
+        after: {
             status: targetStatus,
 
-            endedAt,
+            endedAt: endedAt.toISOString(),
+        },
 
-            cancelledAt:
-                targetStatus === "CANCELLED"
-                    ? endedAt
-                    : null,
-
-            cancellationReason: reason,
-
-            cancelAtPeriodEnd: false,
-
-            nextBillingAt: null,
-
-            graceEndsAt: null,
+        metadata: {
+            reason,
         },
     });
+
+    return terminatedSubscription;
 };
 
 const handleActiveSubscription = async (
@@ -158,6 +197,28 @@ const handleActiveSubscription = async (
                 nextBillingAt: null,
             },
         });
+        await writeAuditLog(tx, {
+            tenantId,
+
+            systemSource: "BILLING_WORKER",
+
+            action: "SUBSCRIPTION_PAST_DUE",
+
+            entityType: "SUBSCRIPTION",
+
+            entityId: id,
+
+            before: {
+                status: "ACTIVE",
+            },
+
+            after: {
+                status: "PAST_DUE",
+
+                graceEndsAt:
+                    graceEndsAt,
+            }
+        });
 
         await terminateSubscription(
             tx,
@@ -196,6 +257,64 @@ const handleActiveSubscription = async (
             nextBillingAt: null,
         },
     });
+
+    await writeAuditLog(tx, {
+        tenantId,
+
+        systemSource: "BILLING_WORKER",
+
+        action: "INVOICE_CREATED",
+
+        entityType: "INVOICE",
+
+        entityId: invoice.id,
+
+        after: {
+            type: "RENEWAL",
+
+            status: invoice.status,
+
+            billingCycle: invoice.billingCycle,
+
+            total: invoice.total,
+
+            dueAt: invoice.dueAt.toISOString(),
+        },
+
+        metadata: {
+            subscriptionId: id,
+        },
+    });
+
+    await writeAuditLog(tx, {
+        tenantId,
+
+        systemSource: "BILLING_WORKER",
+
+        action: "SUBSCRIPTION_PAST_DUE",
+
+        entityType: "SUBSCRIPTION",
+
+        entityId: id,
+
+        before: {
+            status: "ACTIVE",
+        },
+
+        after: {
+            status: "PAST_DUE",
+
+            graceEndsAt:
+                invoice.dueAt.toISOString(),
+        },
+
+        metadata: {
+            invoiceId: invoice.id,
+
+            billingCycle: invoice.billingCycle,
+        },
+    });
+
 
     return "RENEWAL_GENERATED";
 };

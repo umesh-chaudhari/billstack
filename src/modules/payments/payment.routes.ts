@@ -4,6 +4,11 @@ import {
     authenticate,
 } from "../../middleware/authenticate.js";
 
+
+import {
+    paymentRateLimiter,
+} from "../../middleware/rateLimiter.js";
+
 import {
     tenantContext,
 } from "../../middleware/tenantContext.js";
@@ -39,12 +44,14 @@ router.use(asyncHandler(tenantContext));
 router.post(
     "/orders",
     canManage,
+    paymentRateLimiter,
     asyncHandler(controller.createOrder)
 );
 
 router.post(
     "/verify",
     canManage,
+    paymentRateLimiter,
     asyncHandler(controller.verify)
 );
 

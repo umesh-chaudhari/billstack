@@ -4,6 +4,9 @@ import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import {RequestHandler} from "express";
+import {
+    updateRequestContext,
+} from "../utils/requestContext.js";
 
 export const authenticate: RequestHandler = async (
     req,
@@ -31,11 +34,11 @@ export const authenticate: RequestHandler = async (
             token,
             env.JWT_ACCESS_SECRET,
             {
+                algorithms: ["HS256"],
                 issuer: "billstack-api",
                 audience: "billstack-client",
             }
         );
-
         if (
             typeof decoded === "string" ||
             !decoded.sub
@@ -63,6 +66,9 @@ export const authenticate: RequestHandler = async (
         req.auth = {
             userId: user.id,
         };
+        updateRequestContext({
+            userId: req.auth.userId,
+        });
 
         return next();
     } catch (error) {
