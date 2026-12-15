@@ -1217,3 +1217,499 @@ describe("Authentication rate limiting", () => {
     });
 
 });
+
+
+describe("Financial transaction atomicity", () => {
+
+    test("rolls back payment allocation when audit insertion fails", async () => {
+
+        const subscription =
+            await createPendingSubscription(tenantA);
+
+        const invoiceId =
+            subscription.initialInvoice.id;
+
+        const order = await createOrder(
+            tenantA,
+            invoiceId
+        );
+
+        const payment =
+            simulateProviderPayment(order);
+
+        // Inject a temporary database failure.
+
+        await prisma.$executeRaw`
+            CREATE OR REPLACE FUNCTION test_fail_audit_insert()
+            RETURNS TRIGGER AS $$
+            BEGIN
+                RAISE EXCEPTION 'Injected audit failure';
+            END;
+            $$ LANGUAGE plpgsql;
+        `;
+
+        await prisma.$executeRaw`
+            CREATE TRIGGER test_audit_failure_trigger
+            BEFORE INSERT ON "AuditLog"
+            FOR EACH ROW
+            EXECUTE FUNCTION test_fail_audit_insert();
+        `;
+
+        try {
+
+            const response = await verify(
+                tenantA,
+                order,
+                payment
+            );
+
+            expect(response.status).toBe(500);
+
+            const currentInvoice =
+                await getInvoice(
+                    tenantA,
+                    invoiceId
+                );
+
+            const currentSubscription =
+                await getSubscription(
+                    tenantA,
+                    subscription.id
+                );
+
+            expect(currentInvoice.status)
+                .toBe("OPEN");
+
+            expect(currentInvoice.amountPaid)
+                .toBe(0);
+
+            expect(currentSubscription.status)
+                .toBe("PENDING");
+
+            const allocatedPayments =
+                await prisma.payment.count({
+                    where: {
+                        providerPaymentId: payment.id,
+
+                        allocationStatus: "APPLIED",
+                    },
+                });
+
+            expect(allocatedPayments).toBe(0);
+
+        } finally {
+
+            await prisma.$executeRaw`
+                DROP TRIGGER IF EXISTS
+                test_audit_failure_trigger
+                ON "AuditLog";
+            `;
+
+            await prisma.$executeRaw`
+                DROP FUNCTION IF EXISTS
+                test_fail_audit_insert();
+            `;
+        }
+
+        // Retry after removing the injected failure.
+
+        const retried = await verify(
+            tenantA,
+            order,
+            payment
+        );
+
+        expect(retried.status).toBe(200);
+
+        const recoveredInvoice =
+            await getInvoice(
+                tenantA,
+                invoiceId
+            );
+
+        const recoveredSubscription =
+            await getSubscription(
+                tenantA,
+                subscription.id
+            );
+
+        expect(recoveredInvoice.status)
+            .toBe("PAID");
+
+        expect(recoveredInvoice.amountPaid)
+            .toBe(99900);
+
+        expect(recoveredSubscription.status)
+            .toBe("ACTIVE");
+
+    });
+
+});
+
+describe("Duplicate financial allocation", () => {
+
+    test("applies only one of two distinct captured payments", async () => {
+
+        const subscription =
+            await createPendingSubscription(tenantA);
+
+        const invoiceId =
+            subscription.initialInvoice.id;
+
+        const order = await createOrder(
+            tenantA,
+            invoiceId
+        );
+
+        const paymentA =
+            simulateProviderPayment(order);
+
+        const paymentB =
+            simulateProviderPayment(order);
+
+        expect(paymentA.id)
+            .not.toBe(paymentB.id);
+
+        const responses = await Promise.all([
+
+            verify(tenantA, order, paymentA),
+
+            verify(tenantA, order, paymentB),
+
+        ]);
+
+        for (const response of responses) {
+
+            expect(response.status).toBe(200);
+        }
+
+        const payments =
+            await prisma.payment.findMany({
+                where: {
+                    providerPaymentId: {
+                        in: [
+                            paymentA.id,
+                            paymentB.id,
+                        ],
+                    },
+                },
+            });
+
+        expect(payments).toHaveLength(2);
+
+        const applied = payments.filter(
+            payment =>
+                payment.allocationStatus === "APPLIED"
+        );
+
+        const reviewRequired = payments.filter(
+            payment =>
+                payment.allocationStatus ===
+                "REVIEW_REQUIRED"
+        );
+
+        expect(applied).toHaveLength(1);
+
+        expect(reviewRequired).toHaveLength(1);
+
+        const invoice = await getInvoice(
+            tenantA,
+            invoiceId
+        );
+
+        expect(invoice.status).toBe("PAID");
+
+        expect(invoice.amountPaid).toBe(99900);
+
+        const activeSubscription =
+            await getSubscription(
+                tenantA,
+                subscription.id
+            );
+
+        expect(activeSubscription.status)
+            .toBe("ACTIVE");
+
+        expect(activeSubscription.billingCycle)
+            .toBe(0);
+
+    });
+
+});
+
+describe("Historical pricing consistency", () => {
+
+    test("preserves subscription price after plan repricing", async () => {
+
+        const subscription =
+            await createPendingSubscription(tenantA);
+
+        const original = await getSubscription(
+            tenantA,
+            subscription.id
+        );
+
+        const response = await api()
+            .post(
+                `${BASE}/plans/${original.planId}/prices`
+            )
+            .set(headers(tenantA))
+            .send({
+                amount: 149900,
+                currency: "INR",
+            });
+
+        expect(response.status).toBe(201);
+
+        const unchanged =
+            await getSubscription(
+                tenantA,
+                subscription.id
+            );
+
+        expect(unchanged.amount)
+            .toBe(original.amount);
+
+        expect(unchanged.planPriceId)
+            .toBe(original.planPriceId);
+
+        const invoice = await getInvoice(
+            tenantA,
+            subscription.initialInvoice.id
+        );
+
+        expect(invoice.total).toBe(99900);
+
+    });
+
+});
+
+describe("Renewal grace period", () => {
+
+    test("expires subscription after unpaid grace period", async () => {
+
+        const subscription =
+            await createPendingSubscription(tenantA);
+
+        const order = await createOrder(
+            tenantA,
+            subscription.initialInvoice.id
+        );
+
+        const payment =
+            simulateProviderPayment(order);
+
+        expect(
+            (await verify(
+                tenantA,
+                order,
+                payment
+            )).status
+        ).toBe(200);
+
+        await simulatePaidPeriodEnd(
+            tenantA,
+            subscription.id,
+            1
+        );
+
+        expect(
+            await processNextBillingAction()
+        ).toBe("RENEWAL_GENERATED");
+
+        const renewal =
+            await prisma.invoice.findFirstOrThrow({
+                where: {
+                    tenantId: tenantA.tenantId,
+
+                    subscriptionId: subscription.id,
+
+                    type: "RENEWAL",
+                },
+            });
+
+        const expiredAt = new Date(
+            Date.now() - 60000
+        );
+
+        await prisma.$transaction(async (tx) => {
+
+            await tx.subscription.update({
+                where: {
+                    tenantId_id: {
+                        tenantId: tenantA.tenantId,
+
+                        id: subscription.id,
+                    },
+                },
+
+                data: {
+                    graceEndsAt: expiredAt,
+                },
+            });
+
+            await tx.invoice.update({
+                where: {
+                    tenantId_id: {
+                        tenantId: tenantA.tenantId,
+
+                        id: renewal.id,
+                    },
+                },
+
+                data: {
+                    dueAt: expiredAt,
+                },
+            });
+
+        });
+
+        await processNextBillingAction();
+
+        const expired = await getSubscription(
+            tenantA,
+            subscription.id
+        );
+
+        expect(expired.status).toBe("EXPIRED");
+
+        expect(expired.nextBillingAt).toBeNull();
+
+        expect(expired.graceEndsAt).toBeNull();
+
+        expect(expired.endedAt).not.toBeNull();
+
+        expect(expired.billingCycle).toBe(0);
+
+    });
+
+});
+
+describe("Webhook failure recovery", () => {
+
+    test("does not allocate payment during provider outage", async () => {
+
+        const subscription =
+            await createPendingSubscription(tenantA);
+
+        const invoiceId =
+            subscription.initialInvoice.id;
+
+        const order = await createOrder(
+            tenantA,
+            invoiceId
+        );
+
+        const payment =
+            simulateProviderPayment(order);
+
+        const webhook =
+            createWebhook(payment);
+
+        const delivered =
+            await deliverWebhook(webhook);
+
+        expect(delivered.status).toBe(200);
+
+        // Simulate temporary provider unavailability.
+
+        jest.spyOn(globalThis, "fetch")
+            .mockImplementation(async () => {
+
+                return new Response(
+                    JSON.stringify({
+                        error: {
+                            description:
+                                "Service unavailable",
+                        },
+                    }),
+
+                    {
+                        status: 503,
+
+                        headers: {
+                            "Content-Type":
+                                "application/json",
+                        },
+                    }
+                );
+
+            });
+
+        try {
+
+            // Depending on the worker contract,
+            // this may throw or return a failure result.
+
+            try {
+
+                await processNextWebhook();
+
+            } catch {
+
+                // Financial and persisted event
+                // assertions are performed below.
+            }
+
+            const invoice =
+                await getInvoice(
+                    tenantA,
+                    invoiceId
+                );
+
+            expect(invoice.status).toBe("OPEN");
+
+            expect(invoice.amountPaid).toBe(0);
+
+            const currentSubscription =
+                await getSubscription(
+                    tenantA,
+                    subscription.id
+                );
+
+            expect(currentSubscription.status)
+                .toBe("PENDING");
+
+            const event =
+                await prisma.webhookEvent.findFirstOrThrow({
+                    where: {
+                        providerEventId:
+                        webhook.eventId,
+                    },
+                });
+
+            expect(event.status)
+                .not.toBe("PROCESSED");
+
+        } finally {
+
+            jest.spyOn(globalThis, "fetch")
+                .mockImplementation(
+                    provider.fetchMock
+                );
+
+        }
+
+        // Provider is available again.
+
+        const recovered = await verify(
+            tenantA,
+            order,
+            payment
+        );
+
+        expect(recovered.status).toBe(200);
+
+        const paidInvoice =
+            await getInvoice(
+                tenantA,
+                invoiceId
+            );
+
+        expect(paidInvoice.status).toBe("PAID");
+
+        expect(paidInvoice.amountPaid).toBe(99900);
+
+    });
+
+});
