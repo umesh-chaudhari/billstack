@@ -5,16 +5,19 @@ import {
     rateLimitRedis,
 } from "./middleware/rateLimiter.js";
 
-const server = app.listen(env.PORT, () => {
-    console.log(
-        `BillStack API running on port ${env.PORT}`
-    );
+const server = app.listen(
+    env.PORT,
 
-    console.log(
-        `Environment: ${env.NODE_ENV}`
-    );
+    "0.0.0.0",
 
-});
+    () => {
+
+        console.info(
+            `BillStack API running on port ${env.PORT}`
+        );
+
+    }
+);
 
 let shuttingDown = false;
 

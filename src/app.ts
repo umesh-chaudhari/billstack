@@ -10,10 +10,9 @@ import planRoutes from "./modules/plans/plan.routes.js";
 import invoiceRoutes from "./modules/invoices/invoice.routes.js";
 import paymentRoutes from "./modules/payments/payment.routes.js";
 import webhookRoutes from "./modules/webhooks/webhook.routes.js";
-import auditRoutes from
-        "./modules/audit/audit.routes.js";
-import reminderRoutes from
-        "./modules/reminders/reminder.routes.js";
+import auditRoutes from "./modules/audit/audit.routes.js";
+import reminderRoutes from "./modules/reminders/reminder.routes.js";
+import healthRoutes from "./modules/health/health.routes.js";
 import {
     errorHandler,
     notFoundHandler,
@@ -40,7 +39,7 @@ app.use(initializeRequestContext);
 app.use(requestLogger);
 
 app.use(helmet());
-
+app.use("/health", healthRoutes);
 app.use(
     "/api/v1/webhooks",
     webhookRoutes

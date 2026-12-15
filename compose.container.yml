@@ -1,0 +1,189 @@
+services:
+
+  # ======================================
+  # PostgreSQL
+  # ======================================
+
+  postgres:
+    image: postgres:17-alpine
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: billstack
+      POSTGRES_USER: billstack_app
+      POSTGRES_PASSWORD: ${CONTAINER_DB_PASSWORD:?Required}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U billstack_app -d billstack
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+
+  # ======================================
+  # Redis
+  # ======================================
+
+  redis:
+    image: redis:7.4-alpine
+
+    restart: unless-stopped
+
+    environment:
+      REDIS_PASSWORD: ${CONTAINER_REDIS_PASSWORD:?Required}
+      REDISCLI_AUTH: ${CONTAINER_REDIS_PASSWORD:?Required}
+
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server \
+          --appendonly yes \
+          --maxmemory-policy noeviction \
+          --requirepass "$${REDIS_PASSWORD}"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli ping | grep -qx PONG
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+
+  # ======================================
+  # Database migrations
+  # ======================================
+
+  migrate:
+    image: billstack-migration:local
+
+    build:
+      context: .
+      target: migration
+
+    restart: "no"
+
+    environment:
+      DATABASE_URL: postgresql://billstack_app:${CONTAINER_DB_PASSWORD}@postgres:5432/billstack?schema=public
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+
+  # ======================================
+  # Express API
+  # ======================================
+
+  api:
+    image: billstack:local
+
+    build:
+      context: .
+      target: runtime
+
+    restart: unless-stopped
+
+    init: true
+
+    env_file:
+      - .env.container
+
+    environment:
+      DATABASE_URL: postgresql://billstack_app:${CONTAINER_DB_PASSWORD}@postgres:5432/billstack?schema=public
+
+      REDIS_URL: redis://:${CONTAINER_REDIS_PASSWORD}@redis:6379
+
+    ports:
+      - "127.0.0.1:3003:3000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/live', {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+    stop_grace_period: 30s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+
+  # ======================================
+  # Background workers
+  # ======================================
+
+  worker:
+    image: billstack:local
+
+    build:
+      context: .
+      target: runtime
+
+    restart: unless-stopped
+
+    init: true
+
+    command:
+      - node
+      - dist/src/worker.js
+
+    env_file:
+      - .env.container
+
+    environment:
+      DATABASE_URL: postgresql://billstack_app:${CONTAINER_DB_PASSWORD}@postgres:5432/billstack?schema=public
+
+      REDIS_URL: redis://:${CONTAINER_REDIS_PASSWORD}@redis:6379
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+      migrate:
+        condition: service_completed_successfully
+
+    stop_grace_period: 60s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+
+volumes:
+  postgres_data:
+  redis_data:
